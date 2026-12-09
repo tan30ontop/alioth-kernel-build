@@ -49,36 +49,11 @@ import sys
 WANTED = ("KSU_SUSFS_SUS_PATH", "KSU_SUSFS_OPEN_REDIRECT", "KSU_SUSFS_SUS_SU")
 KEPT_OFF = ("KSU_SUSFS_SUS_OVERLAYFS",)
 
-# KSU_SUSFS_SUS_SU is `default y` but carries
-#     depends on KSU_SUSFS && KPROBES && HAVE_KPROBES && KPROBE_EVENTS
-# and alioth's defconfig never mentions KPROBES at all, so it silently falls
-# back to `default n`. Result: the -e KSU_SUSFS_SUS_SU below does nothing and
-# the symbol is absent from .config entirely (not even "# ... is not set").
-# HAVE_KPROBES/PERF_EVENTS/KALLSYMS/UPROBES are already y in the tree, so
-# KPROBES and KPROBE_EVENTS are the only two gates left.
-#
-# These get injected as extra -e lines right before every KSU config block,
-# because build-cloud.sh has no -d/-e line for them to flip.
-PREREQS = ("KPROBES", "KPROBE_EVENTS")
-PREREQ_ANCHOR = re.compile(r"^(\s*)-d\s+KSU_SUSFS_SUS_SU\s*\\$", re.M)
-
 kernel = pathlib.Path("kernel")
 build = kernel / "build-cloud.sh"
 assert build.is_file(), "run after prepare_sukisu.py created build-cloud.sh"
 
 text = build.read_text(encoding="utf-8")
-
-# KSU_SUSFS_SUS_SU needs KPROBES && KPROBE_EVENTS, which build-cloud.sh never
-# touches. Inject them immediately before each SUS_SU line so they land inside
-# the same scripts/config invocation (the block is one continued command).
-inject = "".join(f"{indent}-e {name} \\\n"
-                 for indent, name in ((("    ", n) for n in PREREQS)))
-text, hits = PREREQ_ANCHOR.subn(lambda m: inject + m.group(0), text)
-assert hits == 2, f"KPROBES prerequisites: expected 2 anchors, patched {hits}"
-print(f"enabled {' and '.join(PREREQS)} ({hits} sites)")
-
-for name in PREREQS:
-    assert re.search(rf"^\s*-e\s+{re.escape(name)}\s*\\$", text, re.M), name
 
 # build-cloud.sh is produced by stripping the AOSP half of build.sh, so the
 # KSU config block appears twice: once for the continue shortcut, once for the
