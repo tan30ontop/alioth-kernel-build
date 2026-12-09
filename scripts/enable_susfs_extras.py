@@ -18,14 +18,24 @@ device (SuSFS v1.5.7, kernel 4.19.157-perf+): both commands fail while
 add_sus_kstat / add_sus_mount / set_uname work, which matches exactly the
 `-e` / `-d` split in build.sh.
 
-This recipe only flips the two switches we need. It is deliberately narrow:
+This recipe flips the switches we need. It is deliberately narrow:
 
   * SUS_PATH       -> lets us hide a path from a given uid set
   * OPEN_REDIRECT  -> lets us redirect an open() to a sanitised file
+  * SUS_SU         -> pseudo-su domain, keeps helper daemons out of u:r:su:s0
 
-SUS_OVERLAYFS and SUS_SU stay disabled: we do not use overlayfs mounts and we
-do not need sus_su, so enabling them would only widen the kernel attack surface
-for no gain.
+SUS_SU was previously left off on the reasoning that "we do not need sus_su".
+That was wrong for the detection niche: with it disabled, zygiskd /
+tee-simulator / hma helpers all sit in u:r:su:s0, and any /proc/*/attr/current
+sweep enumerates them in one pass (see docs/校园跑/164 §7.2). The pseudo-su
+domain removes the domain label from those processes.
+
+Caveat: SUS_SU does NOT address the audit-log side of the same detection
+(`Current-app root-domain trace` / `具有ROOT权限的进程` read avc:denied lines
+from the kernel audit buffer). The 4.19 susfs branch has no
+CMD_SUSFS_ENABLE_AVC_LOG_SPOOFING at all, so those two stay put regardless.
+
+SUS_OVERLAYFS stays disabled: we do not use overlayfs mounts.
 
 The patch runs after prepare_sukisu.py, which already produced build-cloud.sh.
 """
@@ -36,8 +46,8 @@ import pathlib
 import re
 import sys
 
-WANTED = ("KSU_SUSFS_SUS_PATH", "KSU_SUSFS_OPEN_REDIRECT")
-KEPT_OFF = ("KSU_SUSFS_SUS_OVERLAYFS", "KSU_SUSFS_SUS_SU")
+WANTED = ("KSU_SUSFS_SUS_PATH", "KSU_SUSFS_OPEN_REDIRECT", "KSU_SUSFS_SUS_SU")
+KEPT_OFF = ("KSU_SUSFS_SUS_OVERLAYFS",)
 
 kernel = pathlib.Path("kernel")
 build = kernel / "build-cloud.sh"
@@ -66,4 +76,4 @@ for name in WANTED:
     assert f"-e {name}" in text
 
 build.write_text(text, encoding="utf-8", newline="\n")
-print("SuSFS SUS_PATH and OPEN_REDIRECT are enabled in build-cloud.sh")
+print("SuSFS SUS_PATH, OPEN_REDIRECT and SUS_SU are enabled in build-cloud.sh")
