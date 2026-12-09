@@ -31,6 +31,7 @@ if test "$flavor" = bakasu; then
 else
     python3 "$recipe/scripts/prepare_sukisu.py"
     python3 "$recipe/scripts/enable_susfs_extras.py"
+    python3 "$recipe/scripts/patch_kprobe_mode.py"
 fi
 python3 "$recipe/scripts/lock_build_inputs.py" "$flavor"
 (
