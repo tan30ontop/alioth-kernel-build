@@ -39,6 +39,27 @@ import sys
 WANTED = ("KSU_SUSFS_SUS_PATH", "KSU_SUSFS_OPEN_REDIRECT")
 KEPT_OFF = ("KSU_SUSFS_SUS_OVERLAYFS", "KSU_SUSFS_SUS_SU")
 
+# Switch KernelSU from inline manual hooking to kprobe hooking.
+#
+# kernel/Makefile derives CONFIG_KSU_KPROBES_HOOK from CONFIG_KSU_MANUAL_HOOK:
+#
+#     ifeq ($(strip $(CONFIG_KSU_MANUAL_HOOK)),y)
+#         # manual hooking, no CONFIG_KSU_KPROBES_HOOK
+#     else
+#         ccflags-y += -DCONFIG_KSU_KPROBES_HOOK
+#     endif
+#
+# They are mutually exclusive. Kprobe mode is the prerequisite for the SELinux
+# side of the work: the AVC audit spoof needs a kprobe on slow_avc_audit, and
+# SukiSU-Nova's feature set assumes KPROBES throughout.
+#
+# Turning KPROBES on is therefore not an extra feature, it is a change of hook
+# mechanism for the whole root implementation. That is exactly what this
+# minimal build is meant to prove out: that the kernel still builds and boots
+# with kprobe hooking on 4.19 before any SELinux porting happens.
+HOOK_SWITCH = ("KSU_MANUAL_HOOK",)
+HOOK_ENABLE = ("KPROBES", "KPROBE_EVENTS")
+
 kernel = pathlib.Path("kernel")
 build = kernel / "build-cloud.sh"
 assert build.is_file(), "run after prepare_sukisu.py created build-cloud.sh"
@@ -64,6 +85,25 @@ for name in KEPT_OFF:
 # Keep an audit trail inside the artifact, next to the other preparation output.
 for name in WANTED:
     assert f"-e {name}" in text
+
+# Flip the hook mechanism: MANUAL_HOOK off, KPROBES on. Both KSU blocks again,
+# and they must move together -- manual hook without kprobes still excludes
+# CONFIG_KSU_KPROBES_HOOK, and kprobes with manual hook on leaves sucompat.c
+# referencing su_kps without a definition.
+for name in HOOK_SWITCH:
+    pattern = re.compile(rf"^(\s*)-e\s+{re.escape(name)}\s*\\$", re.M)
+    text, hits = pattern.subn(rf"\g<1>-d {name} \\", text)
+    assert hits == 2, f"{name}: expected 2 '-e' lines, patched {hits}"
+    print(f"disabled {name} ({hits} sites)")
+
+anchor = re.compile(r"^(\s*)-d\s+KSU_MANUAL_HOOK\s*\\$", re.M)
+extra = "".join(f"    -e {name} \\\n" for name in HOOK_ENABLE)
+text, hits = anchor.subn(lambda m: m.group(0) + "\n" + extra.rstrip("\n"), text)
+assert hits == 2, f"KPROBES injection: expected 2 anchors, patched {hits}"
+print(f"enabled {' and '.join(HOOK_ENABLE)} ({hits} sites)")
+
+for name in HOOK_ENABLE:
+    assert re.search(rf"^\s*-e\s+{re.escape(name)}\s*\\$", text, re.M), name
 
 build.write_text(text, encoding="utf-8", newline="\n")
 print("SuSFS SUS_PATH and OPEN_REDIRECT are enabled in build-cloud.sh")
