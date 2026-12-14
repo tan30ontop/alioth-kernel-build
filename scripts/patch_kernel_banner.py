@@ -49,9 +49,6 @@ NEW = '''/* FIXED STRINGS! Don't touch!
  * UTS_RELEASE stays untouched so vermagic and module loading are unaffected;
  * only the printable banner is pinned to the stock-looking string.
  */
-#define SUSFS_BANNER_RELEASE "4.19.157-perf+"
-#define SUSFS_BANNER_VERSION "#1 SMP PREEMPT Fri Aug  5 11:20:33 CST 2022"
-
 const char linux_banner[] =
 	"Linux version " SUSFS_BANNER_RELEASE " (" LINUX_COMPILE_BY "@"
 	LINUX_COMPILE_HOST ") (" LINUX_COMPILER ") " SUSFS_BANNER_VERSION "\\n";'''
@@ -89,6 +86,28 @@ if hits != 1:
 path.write_text(text.replace(OLD_PROC, NEW_PROC, 1), encoding="utf-8", newline="\n")
 
 print("linux_proc_banner pinned as well (/proc/version)")
+
+# init_uts_ns appears earlier in the file than linux_banner, so the macros have
+# to be defined before it -- define them right after the includes instead of
+# inside the banner patch below, or the file fails to compile with
+# "use of undeclared identifier".
+OLD_ANCHOR = """#include <generated/utsrelease.h>
+"""
+
+NEW_ANCHOR = """#include <generated/utsrelease.h>
+
+/* Pinned user-visible version strings; see the banners further down. */
+#define SUSFS_BANNER_RELEASE "4.19.157-perf+"
+#define SUSFS_BANNER_VERSION "#1 SMP PREEMPT Fri Aug  5 11:20:33 CST 2022"
+"""
+
+text = path.read_text(encoding="utf-8")
+hits = text.count(OLD_ANCHOR)
+if hits != 1:
+    sys.exit(f"utsrelease include: expected 1 match, found {hits}")
+text = text.replace(OLD_ANCHOR, NEW_ANCHOR, 1)
+path.write_text(text, encoding="utf-8", newline="\n")
+print("banner macros hoisted above init_uts_ns")
 
 # /proc/sys/kernel/osrelease is served straight from init_uts_ns.name.release,
 # not through the uname() hook SUSFS patches, so it kept naming the real
