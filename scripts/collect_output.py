@@ -15,9 +15,15 @@ kernel = Path("kernel")
 bundles = list(kernel.glob("Kernel_MIUI_alioth_*.zip"))
 assert len(bundles) == 1, f"Expected one output, found {len(bundles)}"
 config = (kernel / "out/.config").read_text()
+# Hook mode: eee211e switched this tree from manual-hook to kprobe hooking,
+# but this assertion kept demanding CONFIG_KSU_MANUAL_HOOK=y and failed after
+# a fully successful compile. Check whichever mode the build actually selects.
 for option in ["CONFIG_ARM64=y", "CONFIG_MACH_XIAOMI_ALIOTH=y", "CONFIG_XIAOMI_MIUI=y",
-               "CONFIG_KSU=y", "CONFIG_KSU_MANUAL_HOOK=y"]:
+               "CONFIG_KSU=y"]:
     assert option in config.splitlines(), option
+assert ("CONFIG_KSU_KPROBES_HOOK=y" in config.splitlines()
+        or "CONFIG_KSU_MANUAL_HOOK=y" in config.splitlines()), \
+    "neither CONFIG_KSU_KPROBES_HOOK nor CONFIG_KSU_MANUAL_HOOK is enabled"
 if flavor == "bakasu":
     for option in ["CONFIG_KSU_SUSFS=y", "CONFIG_KPM=y", "CONFIG_KSU_TRACEPOINT_HOOK=y"]:
         assert option not in config.splitlines(), option
