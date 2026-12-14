@@ -21,9 +21,9 @@
     "commit": "1ae369a5004c1a577e9d1aa68f49d0c4f8627fc6"
   },
   "kpm": {
-    "version": "0.12.0",
-    "url": "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/download/0.12.0/patch_linux",
-    "sha256": "732c9bfbe921a28d98d4734589c378c9fa674d4878274f176cc4f2a07fd657eb"
+    "version": "0.14.0",
+    "url": "https://github.com/SukiSU-Ultra/SukiSU_KernelPatch_patch/releases/download/0.14.0/patch_linux",
+    "sha256": "5b4984fbe7771925542d27b159278184cf3ce5064dafb751f8a2fb073b922b3f"
   },
   "toolchain": {
     "ndk": "r26d",
