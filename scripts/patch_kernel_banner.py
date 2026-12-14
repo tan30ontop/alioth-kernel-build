@@ -89,3 +89,25 @@ if hits != 1:
 path.write_text(text.replace(OLD_PROC, NEW_PROC, 1), encoding="utf-8", newline="\n")
 
 print("linux_proc_banner pinned as well (/proc/version)")
+
+# /proc/sys/kernel/osrelease is served straight from init_uts_ns.name.release,
+# not through the uname() hook SUSFS patches, so it kept naming the real
+# release even after set_uname(). Chunqiu's system-info panel reads it, and any
+# detector comparing the three views sees the disagreement.
+#
+# UTS_RELEASE itself stays as-is (vermagic depends on it); only this initial
+# value is pinned, exactly like the banners above.
+OLD_UTS = """\t\t.release\t= UTS_RELEASE,
+\t\t.version\t= UTS_VERSION,"""
+
+NEW_UTS = """\t\t.release\t= SUSFS_BANNER_RELEASE,
+\t\t.version\t= SUSFS_BANNER_VERSION,"""
+
+text = path.read_text(encoding="utf-8")
+hits = text.count(OLD_UTS)
+if hits != 1:
+    sys.exit(f"init_uts_ns release/version: expected 1 match, found {hits}")
+path.write_text(text.replace(OLD_UTS, NEW_UTS, 1), encoding="utf-8", newline="\n")
+
+print("init_uts_ns pinned too (/proc/sys/kernel/osrelease)")
+
