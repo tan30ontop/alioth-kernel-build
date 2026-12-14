@@ -44,6 +44,7 @@ AVC_C_INCLUDES = (
     '''#include "classmap.h"
 
 #ifdef CONFIG_KSU_SUSFS
+#include <linux/jump_label.h>
 /*
  * AVC log spoofing (ported from SUSFS 2.4.0).
  *
@@ -106,76 +107,37 @@ SUSFS_C_INCLUDES = (
 ''',
 )
 
-# Inserted immediately before susfs_init's definition.
+# Kernel-tree side: only the switch. The SID variables themselves live in
+# KernelSU (kernel/selinux/selinux.c) next to susfs_ksu_sid, so that both
+# are resolved from the same call site in rules.c with the same timing.
 SUSFS_C_IMPL = (
     "/* susfs_init */\nvoid susfs_init(void) {",
     '''/* ------------------------------------------------------------------
- * AVC log spoofing (ported from SUSFS 2.4.0, adapted to 4.19)
+ * AVC log spoofing switch (ported from SUSFS 2.4.0)
+ *
+ * The SID variables live on the KernelSU side, beside susfs_ksu_sid, and
+ * are resolved together in ksu_apply_kernelsu_rules(). Defining them here
+ * instead produces a duplicate symbol at link time:
+ *   drivers/kernelsu/selinux/selinux.o: multiple definition of `susfs_ksu_sid'
  *
  * Default-on: this tree's KernelSU dispatcher has no 0x60010 command, so a
- * userspace toggle would have nothing to call. Set SUSFS_AVC_SPOOF_DEFAULT
- * to 0 and wire prctl CMD_SUSFS_ENABLE_AVC_LOG_SPOOFING if you want it
- * switchable at runtime.
+ * userspace toggle would have nothing to call.
  * ------------------------------------------------------------------ */
 #define SUSFS_AVC_SPOOF_DEFAULT 1
 
 DEFINE_STATIC_KEY_FALSE(susfs_is_avc_log_spoofing_enabled);
 
-u32 susfs_ksu_sid      = 0;
-u32 susfs_priv_app_sid = 0;
-
-#define SUSFS_SU_CONTEXT       "u:r:su:s0"
-#define SUSFS_PRIV_APP_CONTEXT "u:r:priv_app:s0:c512,c768"
-
-static void susfs_resolve_sid(const char *name, u32 *out)
-{
-\tint rc;
-
-\tif (!name || !out)
-\t\treturn;
-\trc = security_secctx_to_secid(name, strlen(name), out);
-\tif (rc) {
-\t\tSUSFS_LOGE("failed to resolve sid for %s (rc=%d)\\n", name, rc);
-\t\t*out = 0;
-\t} else {
-\t\tSUSFS_LOGI("%s -> sid %u\\n", name, *out);
-\t}
-}
-
-/*
- * Must run after the SELinux policy is loaded: security_secctx_to_secid()
- * needs a populated sidtab, and before policy load the lookup fails and we
- * would latch sid 0 (which never matches anything, so spoofing silently
- * does nothing rather than misbehaving).
- *
- * susfs_init() is the call site; KernelSU invokes it from the KSU init
- * path, which is after selinux policy load on this tree.
- */
-void susfs_set_batch_sid(void)
-{
-\tsusfs_resolve_sid(SUSFS_SU_CONTEXT,       &susfs_ksu_sid);
-\tsusfs_resolve_sid(SUSFS_PRIV_APP_CONTEXT, &susfs_priv_app_sid);
-
-\tif (susfs_ksu_sid && susfs_priv_app_sid) {
-\t\tSUSFS_LOGI("avc log spoofing: ready (su=%u priv_app=%u)\\n",
-\t\t\t   susfs_ksu_sid, susfs_priv_app_sid);
 #if SUSFS_AVC_SPOOF_DEFAULT
-\t\tstatic_branch_enable(&susfs_is_avc_log_spoofing_enabled);
-\t\tSUSFS_LOGI("avc log spoofing: enabled by default\\n");
-#endif
-\t} else {
-\t\tSUSFS_LOGE("avc log spoofing: disabled (sid resolve failed)\\n");
-\t}
+static int __init susfs_avc_spoof_init(void)
+{
+	static_branch_enable(&susfs_is_avc_log_spoofing_enabled);
+	return 0;
 }
+late_initcall(susfs_avc_spoof_init);
+#endif
 
 /* susfs_init */
 void susfs_init(void) {''',
-)
-
-SUSFS_C_CALL = (
-    '\tSUSFS_LOGI("susfs is initialized! version: " SUSFS_VERSION " \\n");\n}',
-    '\tsusfs_set_batch_sid();\n'
-    '\tSUSFS_LOGI("susfs is initialized! version: " SUSFS_VERSION " \\n");\n}',
 )
 
 SUSFS_H_DECLS = (
@@ -184,7 +146,6 @@ SUSFS_H_DECLS = (
 extern u32 susfs_ksu_sid;
 extern u32 susfs_priv_app_sid;
 extern struct static_key_false susfs_is_avc_log_spoofing_enabled;
-void susfs_set_batch_sid(void);
 
 /* susfs_init */
 void susfs_init(void);""",
@@ -192,7 +153,7 @@ void susfs_init(void);""",
 
 PATCHES: dict[str, tuple[tuple[str, str], ...]] = {
     "security/selinux/avc.c": (AVC_C_INCLUDES, AVC_C_TCONTEXT),
-    "fs/susfs.c": (SUSFS_C_INCLUDES, SUSFS_C_IMPL, SUSFS_C_CALL),
+    "fs/susfs.c": (SUSFS_C_INCLUDES, SUSFS_C_IMPL),
     "include/linux/susfs.h": (SUSFS_H_DECLS,),
 }
 

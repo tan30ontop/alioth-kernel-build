@@ -33,6 +33,7 @@ else
     python3 "$recipe/scripts/enable_susfs_extras.py"
     python3 "$recipe/scripts/patch_kprobe_mode.py"
     python3 "$recipe/scripts/patch_avc_spoof.py"
+    python3 "$recipe/scripts/patch_ksu_avc_sid.py"
 fi
 python3 "$recipe/scripts/lock_build_inputs.py" "$flavor"
 (
