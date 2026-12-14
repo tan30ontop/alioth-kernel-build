@@ -57,8 +57,6 @@ KEPT_OFF = ("KSU_SUSFS_SUS_OVERLAYFS", "KSU_SUSFS_SUS_SU")
 # mechanism for the whole root implementation. That is exactly what this
 # minimal build is meant to prove out: that the kernel still builds and boots
 # with kprobe hooking on 4.19 before any SELinux porting happens.
-HOOK_SWITCH = ("KSU_MANUAL_HOOK",)
-HOOK_ENABLE = ("KPROBES", "KPROBE_EVENTS")
 
 kernel = pathlib.Path("kernel")
 build = kernel / "build-cloud.sh"
@@ -86,24 +84,24 @@ for name in KEPT_OFF:
 for name in WANTED:
     assert f"-e {name}" in text
 
-# Flip the hook mechanism: MANUAL_HOOK off, KPROBES on. Both KSU blocks again,
-# and they must move together -- manual hook without kprobes still excludes
-# CONFIG_KSU_KPROBES_HOOK, and kprobes with manual hook on leaves sucompat.c
-# referencing su_kps without a definition.
-for name in HOOK_SWITCH:
-    pattern = re.compile(rf"^(\s*)-e\s+{re.escape(name)}\s*\\$", re.M)
-    text, hits = pattern.subn(rf"\g<1>-d {name} \\", text)
-    assert hits == 2, f"{name}: expected 2 '-e' lines, patched {hits}"
-    print(f"disabled {name} ({hits} sites)")
-
-anchor = re.compile(r"^(\s*)-d\s+KSU_MANUAL_HOOK\s*\\$", re.M)
-extra = "".join(f"    -e {name} \\\n" for name in HOOK_ENABLE)
-text, hits = anchor.subn(lambda m: m.group(0) + "\n" + extra.rstrip("\n"), text)
-assert hits == 2, f"KPROBES injection: expected 2 anchors, patched {hits}"
-print(f"enabled {' and '.join(HOOK_ENABLE)} ({hits} sites)")
-
-for name in HOOK_ENABLE:
-    assert re.search(rf"^\s*-e\s+{re.escape(name)}\s*\\$", text, re.M), name
+# Hook mechanism: LEAVE MANUAL HOOKING ALONE.
+#
+# An earlier revision flipped this to kprobe hooking (MANUAL_HOOK off,
+# KPROBES on) and it was a mistake. KernelSU's kprobe path hooks newfstatat
+# and faccessat, which makes those two syscalls measurably slower while statx
+# is untouched. Chunqiu times both and flags a ratio above 1.2 as
+# "Abnormal Environment" -- a side channel that simply does not exist under
+# manual hooking, because nothing wraps those syscalls.
+#
+# Confirmed on hardware: the kprobe build reported "Abnormal Environment";
+# the manual-hook build it replaced did not.
+#
+# Manual hooking is what this tree shipped with, so there is nothing to
+# enable here. Assert it positively so a future edit cannot quietly flip it.
+for name in ("KSU_MANUAL_HOOK",):
+    if not re.search(rf"^\s*-e\s+{re.escape(name)}\s*\\$", text, re.M):
+        sys.exit(f"{name}: expected to stay enabled for manual hooking")
+    print(f"kept {name} enabled (manual hooking)")
 
 build.write_text(text, encoding="utf-8", newline="\n")
 print("SuSFS SUS_PATH and OPEN_REDIRECT are enabled in build-cloud.sh")
