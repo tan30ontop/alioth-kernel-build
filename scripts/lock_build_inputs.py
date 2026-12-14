@@ -19,10 +19,17 @@ git -C anykernel checkout --detach FETCH_HEAD
 test "$(git -C anykernel rev-parse HEAD)" = "{source["commit"]}"
 """.rstrip())
 if flavor == "sukisu":
-    old = "    wget " + locks["kpm"]["url"]
-    assert text.count(old) == 1
-    text = text.replace(old, f"""    curl -fL --retry 3 {locks["kpm"]["url"]} -o patch_linux
-    echo "{locks["kpm"]["sha256"]}  patch_linux" | sha256sum --check --status""")
+    # Upstream hardcodes a wget of whatever patch_linux release it shipped with,
+    # so matching on locks["kpm"]["url"] breaks the moment we pin a different
+    # version. Match the download line structurally instead: any wget/curl that
+    # fetches a patch_linux artifact, whatever URL it names.
+    import re as _re
+    dl = _re.compile(r'^\s*(?:wget|curl)[^\n]*patch_linux[^\n]*$', _re.M)
+    matches = dl.findall(text)
+    if len(matches) != 1:
+        sys.exit(f"expected exactly 1 patch_linux download line, found {len(matches)}")
+    text = dl.sub(f"""curl -fL --retry 3 {locks["kpm"]["url"]} -o patch_linux
+    echo "{locks["kpm"]["sha256"]}  patch_linux" | sha256sum --check --status""", text, count=1)
     # Upstream queried the current release name and commit count while compiling.
     # Freeze source API naming; this is not an upgrade to a newer SukiSU driver.
     root_makefile = kernel / "KernelSU/kernel/Makefile"
